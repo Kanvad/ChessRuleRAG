@@ -1,0 +1,22 @@
+# Core RAG & LLM
+openai>=1.55.0
+python-dotenv>=1.0.1
+pydantic>=2.9.0
+
+# Retrieval & Embeddings (CPU-optimized; install torch CPU wheel first)
+sentence-transformers>=3.3.0
+chromadb>=0.5.20
+rank-bm25>=0.2.2
+
+# Ingestion (PDF & Official FIDE Handbook HTML)
+pymupdf>=1.24.14
+beautifulsoup4>=4.12.3
+httpx>=0.27.2
+
+# UI & Evaluation
+gradio>=5.9.0
+pandas>=2.2.3
+numpy>=1.26.4
+
+# Testing
+pytest>=8.3.4
