@@ -80,16 +80,9 @@ CHESS_GLOSSARY_VI_EN: tuple[tuple[str, str], ...] = (
     ("hình thức xử phạt", "penalties arbiter options warning fine exclusion"),
     ("xử phạt", "penalties arbiter"),
     ("tính điểm", "points win draw loss score"),
-    ("bao nhiêu", "how many number of pieces initial position at the beginning of the game"),
-    ("số lượng", "how many number of pieces initial position at the beginning of the game"),
-    ("mấy quân", "how many number of pieces initial position at the beginning of the game"),
-    ("mấy con", "how many number of pieces initial position at the beginning of the game"),
     ("vị trí ban đầu", "initial position of the pieces"),
+    ("bắt đầu ván cờ", "beginning of the game initial position"),
     ("ký hiệu", "symbol abbreviation notation"),
-    ("di chuyển", "moves of the pieces movement"),
-    ("cách đi", "moves of the pieces movement"),
-    ("đi như nào", "moves of the pieces movement"),
-    ("đi như thế nào", "moves of the pieces movement"),
     ("xin hòa", "draw offer agree to a draw"),
     ("đề nghị hòa", "offer a draw"),
     ("hòa cờ", "drawn game draw"),
@@ -165,32 +158,8 @@ def looks_like_english(text: str) -> bool:
     return len(text) > 0 and (ascii_chars / len(text)) >= 0.95
 
 
-GENERIC_SINGLE_TERMS: frozenset[str] = frozenset(
-    {
-        "chess",
-        "king",
-        "queen",
-        "rook",
-        "bishop",
-        "knight",
-        "pawn",
-        "white",
-        "black",
-        "arbiter",
-    }
-)
-# Intent modifiers only expand when paired with at least one chess piece/board/rule term
-INTENT_MODIFIER_TERMS: frozenset[str] = frozenset(
-    {
-        "how many number of pieces initial position at the beginning of the game",
-        "moves of the pieces movement",
-        "symbol abbreviation notation",
-    }
-)
-
-
 def glossary_translate_fallback(query: str, matches: list[tuple[str, str]]) -> str:
-    """Deterministic fallback query translation using Article references + FIDE glossary."""
+    """Deterministic offline fallback translation using Article references + FIDE glossary."""
     article_refs = re.findall(
         r"(?:điều|article|khoản|phụ lục|appendix)\s+([0-9]+(?:\.[0-9]+)*|[A-Z])",
         query,
@@ -203,19 +172,12 @@ def glossary_translate_fallback(query: str, matches: list[tuple[str, str]]) -> s
         else:
             parts.append(f"Article {ref}")
 
-    # Ignore generic "chess" and bare intent modifiers ("bao nhiêu") when no chess entity/rule matched,
-    # so out-of-domain questions like "Giá vé cờ vua bao nhiêu tiền?" aren't turned into chess rules.
-    chess_entity_matches = [
-        (vi, en)
-        for vi, en in matches
-        if en != "chess" and en not in INTENT_MODIFIER_TERMS
-    ]
-    if not chess_entity_matches and not parts:
+    # Ignore generic-only match ("cờ vua" -> "chess") when no specific rule term or article matched
+    specific_matches = [(vi, en) for vi, en in matches if en != "chess"]
+    if not specific_matches and not parts:
         return query.strip()
 
-    for _, en_term in matches:
-        if en_term == "chess":
-            continue
+    for _, en_term in specific_matches:
         parts.append(en_term)
 
     # Preserve any English parenthetical terms already written by the user (e.g., "(dead position)")
@@ -229,16 +191,17 @@ def glossary_translate_fallback(query: str, matches: list[tuple[str, str]]) -> s
 
 
 class QueryProcessor:
-    """Translates Vietnamese chess questions into English FIDE search queries."""
+    """Translates Vietnamese chess questions faithfully into English FIDE search queries."""
 
     def __init__(self, llm_client: OpenRouterClient | None = None) -> None:
         self.llm_client = llm_client
+        self._cache: dict[str, str] = {}
 
     def process(self, query: str, mode: str = "llm") -> QueryProcessResult:
         """Process user query according to mode: 'llm', 'glossary', or 'none'."""
         cleaned = " ".join(query.strip().split())
         matches = extract_glossary_matches(cleaned)
-        matched_labels = [f"{vi} -> {en}" for vi, en in matches]
+        matched_labels = [f"{vi} -> {en}" for vi, en in matches if en != "chess"]
 
         if mode == "none" or looks_like_english(cleaned):
             return QueryProcessResult(
@@ -257,40 +220,26 @@ class QueryProcessor:
                 used_llm=False,
             )
 
-        # Smart quota-saving shortcut: use deterministic local FIDE translation ONLY when we have
-        # at least one real chess entity/rule AND rich intent coverage (explicit Article ref, >=2
-        # matched terms, or a specific multi-word rule phrase).
-        entity_matches = [
-            (vi, en)
-            for vi, en in matches
-            if en != "chess" and en not in INTENT_MODIFIER_TERMS
-        ]
-        non_chess_matches = [(vi, en) for vi, en in matches if en != "chess"]
-        has_article_ref = bool(
-            re.search(
-                r"(?:điều|article|khoản|phụ lục|appendix)\s+(?:[0-9]+(?:\.[0-9]+)*|[A-Z])",
-                cleaned,
-                flags=re.IGNORECASE,
-            )
-        )
-        has_specific_rule = any(en not in GENERIC_SINGLE_TERMS for _, en in entity_matches)
-        if has_article_ref or (
-            entity_matches and (len(non_chess_matches) >= 2 or has_specific_rule)
-        ):
-            translated = glossary_translate_fallback(cleaned, matches)
+        # Return cached faithful LLM translation for repeated queries (0ms, 0 API calls)
+        cache_key = cleaned.lower()
+        if cache_key in self._cache:
             return QueryProcessResult(
                 original_query=cleaned,
-                translated_query=translated,
+                translated_query=self._cache[cache_key],
                 matched_glossary_terms=matched_labels,
-                used_llm=False,
+                used_llm=True,
             )
 
+        # Always translate the FULL natural-language question via LLM so numbers, negations,
+        # and conditions (e.g., "sau 5 nước đi còn bao nhiêu quân") are NEVER lost or rewritten.
+        # Glossary terms are passed strictly as optional terminology hints.
         glossary_hint = (
-            "\nRelevant FIDE terminology hints: " + "; ".join(matched_labels)
+            "\nFIDE chess terminology hints (use only where matching the question): "
+            + "; ".join(matched_labels)
             if matched_labels
             else ""
         )
-        user_prompt = f"Vietnamese question: {cleaned}{glossary_hint}\nEnglish search query:"
+        user_prompt = f"Vietnamese question: {cleaned}{glossary_hint}\nFaithful English translation:"
 
         try:
             resp = self.llm_client.chat(
@@ -301,6 +250,7 @@ class QueryProcessor:
             )
             translated = resp.content.splitlines()[0].strip().strip('"').strip("'")
             if translated:
+                self._cache[cache_key] = translated
                 return QueryProcessResult(
                     original_query=cleaned,
                     translated_query=translated,

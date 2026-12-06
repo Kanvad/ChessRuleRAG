@@ -52,9 +52,10 @@ def normalize_refusal(text: str) -> tuple[str, bool]:
     lowered = cleaned.lower().strip(" .!\"'""''")
     target_lower = REFUSAL_MESSAGE.lower()
 
+    # If the model explicitly emitted the exact refusal phrase anywhere in its reply
+    # (even after a preamble), normalize strictly to ONLY the exact refusal string.
     if lowered == target_lower or target_lower in lowered:
-        if len(cleaned) <= len(REFUSAL_MESSAGE) + 60 or lowered.startswith(target_lower):
-            return REFUSAL_MESSAGE, True
+        return REFUSAL_MESSAGE, True
     if (
         "không có trong tài liệu" in lowered
         and ("không biết" in lowered or "không tìm thấy" in lowered)

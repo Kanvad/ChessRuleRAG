@@ -79,10 +79,10 @@ def test_query_processor_glossary_and_passthrough() -> None:
     assert "king" not in res_trap.translated_query.lower()
     assert res_trap.translated_query == "Ai là nhà vô địch cờ vua thế giới năm 2024?"
 
-    # Quantity intent must be preserved alongside piece name (maps to Article 2.2)
-    res_qty = qp.process("Có bao nhiêu con tốt trên bàn cờ?", mode="glossary")
-    assert "pawn" in res_qty.translated_query.lower()
-    assert "initial position" in res_qty.translated_query.lower()
+    # Must NOT hallucinate "initial position at the beginning of the game" for "bao nhiêu"
+    res_after5 = qp.process("sau 5 nước đi thì bàn cờ còn bao nhiêu quân", mode="glossary")
+    assert "initial position" not in res_after5.translated_query.lower()
+    assert "beginning of the game" not in res_after5.translated_query.lower()
 
 
 def test_refusal_normalization() -> None:
@@ -97,6 +97,12 @@ def test_refusal_normalization() -> None:
         "Tài liệu không cung cấp số lượng cụ thể của con tốt. Tuy nhiên, nó mô tả luật di chuyển [Article 3.7]."
     )
     assert is_ref_evasive and ans_evasive == REFUSAL_MESSAGE
+
+    # Trailing refusal after explanation preamble must also collapse strictly to REFUSAL_MESSAGE
+    ans_trailing, is_ref_trailing = normalize_refusal(
+        f"Tài liệu chỉ liệt kê số quân ban đầu [Article 2.2], không có thông tin sau 5 nước.\n\n{REFUSAL_MESSAGE}"
+    )
+    assert is_ref_trailing and ans_trailing == REFUSAL_MESSAGE
 
     ans3, is_ref3 = normalize_refusal("Vua không được nhập thành khi đang bị chiếu [Article 3.8.2].")
     assert not is_ref3 and "[Article 3.8.2]" in ans3
