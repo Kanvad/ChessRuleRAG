@@ -69,7 +69,7 @@ class GeminiClient:
         messages: list[dict[str, str]],
         temperature: float,
         max_tokens: int,
-        disable_thinking: bool,
+        reasoning_effort: str | None,
     ):
         assert self._client is not None
         kwargs: dict = {
@@ -78,9 +78,8 @@ class GeminiClient:
             "temperature": temperature,
             "max_tokens": max_tokens,
         }
-        # Disable hidden thinking on Gemini 2.5 models for fast, deterministic RAG turns
-        if disable_thinking and "2.5" in model:
-            kwargs["reasoning_effort"] = "none"
+        if reasoning_effort and "2.5" in model:
+            kwargs["reasoning_effort"] = reasoning_effort
         return self._client.chat.completions.create(**kwargs)
 
     def chat(
@@ -89,6 +88,7 @@ class GeminiClient:
         user_prompt: str,
         temperature: float = 0.0,
         max_tokens: int = 900,
+        reasoning_effort: str = "none",
     ) -> LLMResponse:
         """Send a chat completion request across ordered Gemini fallback models."""
         if not self._client:
@@ -112,7 +112,7 @@ class GeminiClient:
                     messages=messages,
                     temperature=temperature,
                     max_tokens=max_tokens,
-                    disable_thinking=True,
+                    reasoning_effort=reasoning_effort,
                 )
             except APIStatusError as exc:
                 last_error = exc
@@ -124,7 +124,7 @@ class GeminiClient:
                             messages=messages,
                             temperature=temperature,
                             max_tokens=max_tokens,
-                            disable_thinking=False,
+                            reasoning_effort=None,
                         )
                     except Exception as inner_exc:
                         last_error = inner_exc

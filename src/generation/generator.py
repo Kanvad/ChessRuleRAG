@@ -177,7 +177,8 @@ class GroundedGenerator:
             system_prompt=ANSWER_GENERATION_SYSTEM_PROMPT,
             user_prompt=user_prompt,
             temperature=0.0,
-            max_tokens=850,
+            max_tokens=1200,
+            reasoning_effort="low",
         )
         normalized_answer, is_refusal = normalize_refusal(resp.content)
         return GenerationResult(
