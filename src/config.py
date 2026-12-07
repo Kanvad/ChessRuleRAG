@@ -1,4 +1,4 @@
-"""Central configuration for ChessRuleRAG (CPU-optimized, OpenRouter free tier)."""
+"""Central configuration for ChessRuleRAG (CPU-optimized retrieval + Gemini API)."""
 
 from __future__ import annotations
 
@@ -15,12 +15,12 @@ REFUSAL_MESSAGE = "tui không biết thông tin này nó không có trong tài l
 
 FIDE_HANDBOOK_URL = "https://handbook.fide.com/chapter/E012023"
 
+GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+
 DEFAULT_FALLBACK_MODELS: tuple[str, ...] = (
-    "baidu/ernie-5.5-flash-preview:free",
-    "google/gemma-4-26b-a4b-it:free",
-    "nvidia/nemotron-3.5-lightning:free",
-    "google/gemma-4-31b-it:free",
-    "openrouter/free",
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+    "gemini-2.0-flash",
 )
 
 
@@ -36,15 +36,17 @@ class Settings:
     eval_results_dir: Path = PROJECT_ROOT / "data" / "eval" / "results"
     vectorstore_dir: Path = PROJECT_ROOT / "vectorstore"
 
-    # OpenRouter LLM
-    openrouter_api_key: str = field(
-        default_factory=lambda: os.getenv("OPENROUTER_API_KEY", "").strip()
-    )
-    openrouter_base_url: str = "https://openrouter.ai/api/v1"
-    openrouter_model: str = field(
-        default_factory=lambda: os.getenv(
-            "OPENROUTER_MODEL", DEFAULT_FALLBACK_MODELS[0]
+    # Gemini API (OpenAI-compatible endpoint; also supports custom LLM_BASE_URL)
+    gemini_api_key: str = field(
+        default_factory=lambda: (
+            os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or ""
         ).strip()
+    )
+    llm_base_url: str = field(
+        default_factory=lambda: os.getenv("LLM_BASE_URL", GEMINI_OPENAI_BASE_URL).strip()
+    )
+    gemini_model: str = field(
+        default_factory=lambda: os.getenv("GEMINI_MODEL", DEFAULT_FALLBACK_MODELS[0]).strip()
     )
     fallback_models: tuple[str, ...] = DEFAULT_FALLBACK_MODELS
     llm_timeout_seconds: float = 25.0
@@ -60,9 +62,9 @@ class Settings:
     dense_top_k: int = 12
     bm25_top_k: int = 12
     rrf_k: int = 60
-    rerank_candidates: int = 10  # Kept small for fast CPU reranking (<300ms)
+    rerank_candidates: int = 10  # Kept small for fast CPU reranking
     final_top_k: int = 5
-    # Logit threshold for ms-marco-MiniLM-L-6-v2 (calibrated on validation/benchmark)
+    # Logit threshold for ms-marco-MiniLM-L-6-v2 (calibrated on Golden Dataset)
     rerank_threshold: float = -1.5
 
     # Refusal string (exact required output)
@@ -88,7 +90,7 @@ class Settings:
 
     def ordered_models(self) -> list[str]:
         """Return primary model followed by deduplicated fallbacks."""
-        models = [self.openrouter_model]
+        models = [self.gemini_model]
         for model in self.fallback_models:
             if model not in models:
                 models.append(model)

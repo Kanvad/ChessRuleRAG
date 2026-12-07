@@ -1,6 +1,6 @@
 # ChessRuleRAG — Chatbot Hỏi Đáp Luật Cờ Vua FIDE (Cross-lingual RAG)
 
-Chatbot **Gradio** hỏi đáp Luật Cờ vua bằng **tiếng Việt** dựa trên tài liệu gốc tiếng Anh **FIDE Laws of Chess (hiệu lực từ 01/01/2023)**, sử dụng mô hình LLM miễn phí trên **OpenRouter** kết hợp **Hybrid Retrieval + Cross-Encoder Reranker chạy 100% trên CPU**.
+Chatbot **Gradio** hỏi đáp Luật Cờ vua bằng **tiếng Việt** dựa trên tài liệu gốc tiếng Anh **FIDE Laws of Chess (hiệu lực từ 01/01/2023)**, sử dụng **Google Gemini API** (`gemini-2.5-flash`) kết hợp **Hybrid Retrieval + Cross-Encoder Reranker chạy 100% trên CPU**.
 
 ## Tính năng chính
 
@@ -29,11 +29,11 @@ uv pip install --index-url https://download.pytorch.org/whl/cpu torch
 uv pip install -r requirements.txt
 ```
 
-### 2. Cấu hình OpenRouter API Key (miễn phí)
+### 2. Cấu hình Google Gemini API Key (miễn phí)
 
 ```bash
 cp .env.example .env
-# Mở .env và điền OPENROUTER_API_KEY lấy từ https://openrouter.ai/keys
+# Mở .env và điền GEMINI_API_KEY lấy từ https://aistudio.google.com/apikey
 ```
 
 ### 3. Tải tài liệu FIDE & tạo Vector Index
@@ -48,7 +48,7 @@ python scripts/build_index.py
 # Chạy Ablation Study 4 cấu hình trên 45 câu Golden Dataset (chạy local CPU)
 python scripts/run_benchmark.py
 
-# Hoặc chạy kèm đánh giá End-to-End qua OpenRouter API
+# Hoặc chạy kèm đánh giá End-to-End qua Gemini API
 python scripts/run_benchmark.py --llm-translate --e2e --max-e2e 15
 ```
 

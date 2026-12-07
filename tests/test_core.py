@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from src.config import REFUSAL_MESSAGE
+from src.config import GEMINI_OPENAI_BASE_URL, REFUSAL_MESSAGE, Settings
 from src.evaluation.metrics import compute_refusal_metrics, hit_at_k, mrr_at_k, recall_at_k
 from src.evaluation.online_eval import OnlineEvaluator
 from src.generation.generator import extract_citations, normalize_refusal, verify_citations
+from src.generation.llm_client import GeminiClient
 from src.ingestion.chunker import build_rule_chunks
 from src.ingestion.parser import load_source_blocks
 from src.models import RetrievedChunk, RuleChunk
@@ -166,3 +167,16 @@ def test_offline_metrics() -> None:
     assert ref.precision == 1.0
     assert ref.recall == 0.5
     assert ref.false_refusal_rate == 0.0
+
+
+def test_gemini_settings_and_client_defaults() -> None:
+    cfg = Settings(gemini_api_key="", gemini_model="gemini-2.5-flash")
+    assert cfg.llm_base_url == GEMINI_OPENAI_BASE_URL
+    assert cfg.ordered_models() == [
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.0-flash",
+    ]
+    client = GeminiClient(cfg)
+    assert client.is_configured is False
+

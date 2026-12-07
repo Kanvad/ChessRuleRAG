@@ -7,7 +7,7 @@ import logging
 import re
 
 from src.generation.generator import extract_citations, verify_citations
-from src.generation.llm_client import OpenRouterClient
+from src.generation.llm_client import GeminiClient
 from src.generation.prompts import FAITHFULNESS_JUDGE_SYSTEM_PROMPT, build_context_block
 from src.models import OnlineEvalResult, RetrievedChunk
 from src.retrieval.reranker import score_to_confidence
@@ -35,7 +35,7 @@ class OnlineEvaluator:
 
     def __init__(
         self,
-        llm_client: OpenRouterClient | None = None,
+        llm_client: GeminiClient | None = None,
         enable_llm_judge: bool = False,
     ) -> None:
         self.llm_client = llm_client

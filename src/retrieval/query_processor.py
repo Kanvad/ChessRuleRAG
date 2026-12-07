@@ -6,7 +6,7 @@ import logging
 import re
 from dataclasses import dataclass
 
-from src.generation.llm_client import OpenRouterClient
+from src.generation.llm_client import GeminiClient
 from src.generation.prompts import QUERY_TRANSLATION_SYSTEM_PROMPT
 
 logger = logging.getLogger(__name__)
@@ -193,7 +193,7 @@ def glossary_translate_fallback(query: str, matches: list[tuple[str, str]]) -> s
 class QueryProcessor:
     """Translates Vietnamese chess questions faithfully into English FIDE search queries."""
 
-    def __init__(self, llm_client: OpenRouterClient | None = None) -> None:
+    def __init__(self, llm_client: GeminiClient | None = None) -> None:
         self.llm_client = llm_client
         self._cache: dict[str, str] = {}
 

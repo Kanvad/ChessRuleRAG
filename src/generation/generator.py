@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 
 from src.config import REFUSAL_MESSAGE
-from src.generation.llm_client import OpenRouterClient
+from src.generation.llm_client import GeminiClient
 from src.generation.prompts import (
     ANSWER_GENERATION_SYSTEM_PROMPT,
     build_answer_user_prompt,
@@ -155,7 +155,7 @@ def verify_citations(
 class GroundedGenerator:
     """Generates strictly grounded Vietnamese answers from retrieved FIDE rule chunks."""
 
-    def __init__(self, llm_client: OpenRouterClient) -> None:
+    def __init__(self, llm_client: GeminiClient) -> None:
         self.llm_client = llm_client
 
     def generate(

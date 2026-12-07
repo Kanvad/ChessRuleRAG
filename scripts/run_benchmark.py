@@ -18,7 +18,7 @@ def main() -> None:
     parser.add_argument(
         "--llm-translate",
         action="store_true",
-        help="Use OpenRouter LLM for query translation during benchmark (requires API key).",
+        help="Use Gemini LLM for query translation during benchmark (requires GEMINI_API_KEY).",
     )
     parser.add_argument(
         "--e2e",

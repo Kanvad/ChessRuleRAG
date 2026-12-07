@@ -1,4 +1,4 @@
-"""OpenRouter LLM client with fast failover, reasoning control, and model cooldowns."""
+"""Gemini API LLM client (OpenAI-compatible) with fast fallback and cooldowns."""
 
 from __future__ import annotations
 
@@ -12,12 +12,12 @@ from src.config import Settings, get_settings
 
 logger = logging.getLogger(__name__)
 
-COOLDOWN_SECONDS = 120.0
+COOLDOWN_SECONDS = 60.0
 
 
 @dataclass
 class LLMResponse:
-    """Structured response returned by OpenRouterClient."""
+    """Structured response returned by GeminiClient."""
 
     content: str
     model: str
@@ -26,8 +26,8 @@ class LLMResponse:
     completion_tokens: int = 0
 
 
-class OpenRouterClient:
-    """OpenAI-compatible wrapper for OpenRouter free models with fast, smart failover."""
+class GeminiClient:
+    """OpenAI-compatible client for Google Gemini API with automatic fallback models."""
 
     def __init__(self, settings: Settings | None = None) -> None:
         self.settings = settings or get_settings()
@@ -35,15 +35,11 @@ class OpenRouterClient:
         self._active_model: str | None = None
         self._cooldown_until: dict[str, float] = {}
 
-        if self.settings.openrouter_api_key:
+        if self.settings.gemini_api_key:
             self._client = OpenAI(
-                base_url=self.settings.openrouter_base_url,
-                api_key=self.settings.openrouter_api_key,
+                base_url=self.settings.llm_base_url,
+                api_key=self.settings.gemini_api_key,
                 timeout=self.settings.llm_timeout_seconds,
-                default_headers={
-                    "HTTP-Referer": "https://github.com/ChessRuleRAG",
-                    "X-Title": "ChessRuleRAG",
-                },
             )
 
     @property
@@ -51,22 +47,20 @@ class OpenRouterClient:
         return self._client is not None
 
     def _candidate_models(self) -> list[str]:
-        """Order models: last working model first, healthy models next, cooled-down models last."""
+        """Order models: last working model first, healthy models next, cooled-down last."""
         base = self.settings.ordered_models()
         now = time.monotonic()
-
-        healthy: list[str] = []
-        cooling: list[str] = []
 
         if self._active_model and self._active_model in base:
             base = [self._active_model] + [m for m in base if m != self._active_model]
 
+        healthy: list[str] = []
+        cooling: list[str] = []
         for model in base:
             if self._cooldown_until.get(model, 0.0) > now:
                 cooling.append(model)
             else:
                 healthy.append(model)
-
         return healthy + cooling
 
     def _request_once(
@@ -75,7 +69,7 @@ class OpenRouterClient:
         messages: list[dict[str, str]],
         temperature: float,
         max_tokens: int,
-        disable_reasoning: bool,
+        disable_thinking: bool,
     ):
         assert self._client is not None
         kwargs: dict = {
@@ -84,10 +78,9 @@ class OpenRouterClient:
             "temperature": temperature,
             "max_tokens": max_tokens,
         }
-        if disable_reasoning:
-            # Prevents reasoning free models (e.g., nemotron, ernie, gemma-4) from spending
-            # 10-25s or exhausting max_tokens on hidden chain-of-thought.
-            kwargs["extra_body"] = {"reasoning": {"effort": "none"}}
+        # Disable hidden thinking on Gemini 2.5 models for fast, deterministic RAG turns
+        if disable_thinking and "2.5" in model:
+            kwargs["reasoning_effort"] = "none"
         return self._client.chat.completions.create(**kwargs)
 
     def chat(
@@ -97,10 +90,11 @@ class OpenRouterClient:
         temperature: float = 0.0,
         max_tokens: int = 900,
     ) -> LLMResponse:
-        """Send a chat completion request across ordered free fallback models."""
+        """Send a chat completion request across ordered Gemini fallback models."""
         if not self._client:
             raise RuntimeError(
-                "OPENROUTER_API_KEY chưa được cấu hình. Hãy tạo file .env từ .env.example."
+                "GEMINI_API_KEY chưa được cấu hình. Lấy key miễn phí tại "
+                "https://aistudio.google.com/apikey và điền vào file .env."
             )
 
         models = self._candidate_models()
@@ -118,41 +112,29 @@ class OpenRouterClient:
                     messages=messages,
                     temperature=temperature,
                     max_tokens=max_tokens,
-                    disable_reasoning=True,
+                    disable_thinking=True,
                 )
             except APIStatusError as exc:
                 last_error = exc
-                err_lower = str(exc).lower()
-                # Retry cleanly if provider rejects system role or reasoning extra_body (400)
                 if exc.status_code == 400:
+                    # Retry cleanly without reasoning_effort if a model does not support it
                     try:
-                        retry_messages = (
-                            [
-                                {
-                                    "role": "user",
-                                    "content": f"{system_prompt}\n\n---\n\n{user_prompt}",
-                                }
-                            ]
-                            if "developer instruction" in err_lower or "system" in err_lower
-                            else messages
-                        )
                         completion = self._request_once(
                             model=model,
-                            messages=retry_messages,
+                            messages=messages,
                             temperature=temperature,
                             max_tokens=max_tokens,
-                            disable_reasoning=False,
+                            disable_thinking=False,
                         )
                     except Exception as inner_exc:
                         last_error = inner_exc
                         self._cooldown_until[model] = time.monotonic() + COOLDOWN_SECONDS
-                        logger.warning("OpenRouter model %s failed on 400 retry: %s", model, inner_exc)
+                        logger.warning("Gemini model %s failed on 400 retry: %s", model, inner_exc)
                         continue
                 else:
-                    # 429 / 404 / 502 / 503 -> immediately cool down and fail over to next model
                     self._cooldown_until[model] = time.monotonic() + COOLDOWN_SECONDS
                     logger.warning(
-                        "OpenRouter model %s unavailable (%s); failing over immediately.",
+                        "Gemini model %s unavailable (%s); failing over.",
                         model,
                         exc.status_code,
                     )
@@ -160,12 +142,12 @@ class OpenRouterClient:
             except (RateLimitError, APITimeoutError, APIConnectionError) as exc:
                 last_error = exc
                 self._cooldown_until[model] = time.monotonic() + COOLDOWN_SECONDS
-                logger.warning("OpenRouter transient error on %s (%s); failing over.", model, exc)
+                logger.warning("Gemini transient error on %s (%s); failing over.", model, exc)
                 continue
             except Exception as exc:
                 last_error = exc
                 self._cooldown_until[model] = time.monotonic() + COOLDOWN_SECONDS
-                logger.warning("Unexpected error on model %s (%s); failing over.", model, exc)
+                logger.warning("Unexpected error on Gemini model %s (%s); failing over.", model, exc)
                 continue
 
             content = (completion.choices[0].message.content or "").strip()
@@ -188,5 +170,9 @@ class OpenRouterClient:
             )
 
         raise RuntimeError(
-            f"Tất cả model miễn phí trên OpenRouter đều đang bận hoặc lỗi. Lỗi gần nhất: {last_error}"
+            f"Không thể gọi Gemini API trên các model dự phòng. Lỗi gần nhất: {last_error}"
         )
+
+
+# Backward-compatible alias
+OpenRouterClient = GeminiClient

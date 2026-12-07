@@ -7,7 +7,7 @@ import time
 from src.config import Settings, get_settings
 from src.evaluation.online_eval import OnlineEvaluator
 from src.generation.generator import GroundedGenerator
-from src.generation.llm_client import OpenRouterClient
+from src.generation.llm_client import GeminiClient
 from src.models import LatencyBreakdown, PipelineTrace
 from src.retrieval.hybrid_retriever import HybridRetriever
 from src.retrieval.query_processor import QueryProcessor
@@ -19,7 +19,7 @@ class ChessRAGPipeline:
 
     def __init__(self, settings: Settings | None = None) -> None:
         self.settings = settings or get_settings()
-        self.llm_client = OpenRouterClient(self.settings)
+        self.llm_client = GeminiClient(self.settings)
         self.query_processor = QueryProcessor(self.llm_client)
         self.retriever = HybridRetriever(self.settings)
         self.reranker = CrossEncoderReranker(self.settings)
@@ -132,8 +132,9 @@ class ChessRAGPipeline:
         except Exception as exc:
             trace.error = str(exc)
             trace.answer = (
-                f"Không thể gọi OpenRouter API: {exc}\n\n"
-                "Mẹo: Kiểm tra lại `OPENROUTER_API_KEY` trong file `.env`."
+                f"Không thể gọi Gemini API: {exc}\n\n"
+                "Mẹo: Kiểm tra lại `GEMINI_API_KEY` trong file `.env` "
+                "(lấy miễn phí tại https://aistudio.google.com/apikey)."
             )
             return trace
 
