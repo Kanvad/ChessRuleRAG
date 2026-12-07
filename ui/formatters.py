@@ -29,17 +29,17 @@ def _match_cited_chunks(trace: PipelineTrace) -> list[RetrievedChunk]:
     seen_ids: set[str] = set()
     for cite in ev.valid_citations:
         cite_lower = cite.lower()
-        code_m = re.search(r"\b((?:\d+|[A-D]|I{1,3})(?:\.\d+)+)\b", cite)
-        code = code_m.group(1) if code_m else ""
+        code_m = re.search(r"\b((?:\d+|[A-D]|I{1,3})(?:\.\d+)+)\b", cite, re.IGNORECASE)
+        code = code_m.group(1).lower() if code_m else ""
 
         for item in trace.selected_chunks:
             cid = item.chunk.chunk_id
             if cid in seen_ids:
                 continue
             art_lower = item.chunk.article_id.lower()
-            art_code_m = re.search(r"\b((?:\d+|[A-D]|I{1,3})(?:\.\d+)+)\b", art_lower)
+            art_code_m = re.search(r"\b((?:\d+|[A-D]|I{1,3})(?:\.\d+)+)\b", art_lower, re.IGNORECASE)
             is_subclause = bool(
-                code and art_code_m and code.startswith(art_code_m.group(1) + ".")
+                code and art_code_m and code.startswith(art_code_m.group(1).lower() + ".")
             )
             if (
                 cite_lower == art_lower
@@ -76,6 +76,15 @@ def format_query_html(trace: PipelineTrace | None) -> str:
             "</div>"
         )
 
+    expanded_html = ""
+    if trace.expanded_terms:
+        expanded_html = (
+            '<div class="cr-q-row">'
+            '<span class="cr-lang cr-lang-exp">Mở rộng</span>'
+            f'<code class="cr-q-code">{_esc(trace.expanded_terms)}</code>'
+            "</div>"
+        )
+
     glossary_html = ""
     if trace.matched_glossary_terms:
         pills = "".join(
@@ -95,6 +104,7 @@ def format_query_html(trace: PipelineTrace | None) -> str:
         '<span class="cr-lang cr-lang-en">EN</span>'
         f'<code class="cr-q-code">{_esc(trace.translated_query)}</code>'
         "</div>"
+        f"{expanded_html}"
         f"{glossary_html}"
         "</div>"
     )

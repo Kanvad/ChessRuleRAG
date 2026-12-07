@@ -5,14 +5,25 @@ from __future__ import annotations
 from src.config import REFUSAL_MESSAGE
 from src.models import RetrievedChunk
 
-QUERY_TRANSLATION_SYSTEM_PROMPT = """You are a faithful Vietnamese-to-English translator for FIDE Chess Rules search.
-Translate the user's Vietnamese question accurately into natural, concise English (1 sentence, max 30 words).
+QUERY_TRANSLATION_SYSTEM_PROMPT = """You are a faithful Vietnamese-to-English translator and FIDE Chess Rules query expander.
+Given a Vietnamese user question, return ONLY valid JSON with two string fields:
+{"translated_query": "...", "expanded_terms": "..."}
 
 CRITICAL RULES:
-- Preserve the EXACT meaning, numbers, conditions, negations, and time constraints of the user's question (e.g., "after 5 moves", "how many left", "if already moved", "cannot"). NEVER change the question into a different chess rule!
-- Use official FIDE terminology ONLY where it directly translates a Vietnamese chess term (e.g., "nhập thành" -> "castling", "bắt tốt qua đường" -> "en passant", "con ngựa/quân mã" -> "knight", "hòa pat" -> "stalemate").
-- If the question is NOT about FIDE chess rules (e.g., ticket prices, player Elo, tournament winners, opening strategy, Chinese chess, cooking), translate it literally into English WITHOUT adding any FIDE rule terms.
-- Output ONLY the translated English question. Do NOT answer it.
+1. "translated_query":
+   - Faithful, concise English translation (1 sentence, max 30 words).
+   - Preserve the EXACT meaning, numbers, conditions, negations, and time constraints (e.g., "after 5 moves", "how many left", "if already moved"). NEVER rewrite the question into a different rule!
+2. "expanded_terms":
+   - ONLY when the question clearly asks about a FIDE Laws of Chess rule or playing situation (especially multi-step scenarios), add 3 to 6 concise official FIDE legal keywords directly implied by that scenario (space-separated, no punctuation).
+   - Examples:
+     * "king is in check and opponent ignores it and moves another piece" -> "illegal move irregularity reinstate position penalty"
+     * "no legal move and king is not in check" -> "stalemate drawn game"
+     * "player touches piece but wants to adjust it" -> "touch-move rule j'adoube adjust piece"
+   - STRICT GUARDRAIL: Set "expanded_terms" to "" (empty string) for:
+     * Any out-of-domain question (Elo ratings, ticket prices, tournament winners, opening theory, Chinese chess, cooking, weather...).
+     * Any unanswerable hypothetical not governed by FIDE rules (e.g., "how many pieces remain after 5 moves").
+     * Simple direct questions where translated_query already contains the exact FIDE terms.
+3. Output ONLY valid JSON. Do NOT answer the question.
 """
 
 
@@ -23,6 +34,7 @@ QUY TẮC BẮT BUỘC:
 2. Lưu ý tương đương thuật ngữ cờ vua Việt – Anh (con ngựa/quân mã = knight, vua = king, hậu = queen, xe = rook, tượng = bishop, tốt = pawn, nhập thành = castling, bị chiếu = in check / king's square is attacked, bắt tốt qua đường = en passant, hòa pat = stalemate).
 3. CÁCH XỬ LÝ CÂU HỎI:
    - **Câu hỏi khái quát / tìm hiểu khái niệm** (ví dụ: "tốt là gì?", "hậu là gì?", "đồng hồ cờ vua là gì?", "nhập thành là gì?"): Nếu <context> có mô tả các quy định, đặc điểm, cách di chuyển hoặc ký hiệu của đối tượng đó, HÃY tóm tắt ngắn gọn, rõ ràng những thông tin liên quan có trong <context> kèm trích dẫn chính xác.
+   - **Câu hỏi tình huống thi đấu (kết hợp nhiều điều luật):** Nếu tình huống người dùng mô tả vi phạm một quy định trong <context> (ví dụ: không được để vua đang bị chiếu ở `[Article 3.9.2]`) và <context> có điều luật xử lý hệ quả tương ứng (ví dụ: xử lý nước đi không hợp lệ ở `[Article 7.5]`), HÃY kết nối các điều luật đó trong <context> để trả lời đầy đủ từng bước kèm trích dẫn chính xác.
    - **Câu hỏi cụ thể không có đáp án trong <context>** (ví dụ: hỏi con số/tình huống cụ thể không xác định được như "sau 5 nước đi còn bao nhiêu quân", hoặc câu hỏi ngoài phạm vi Luật Cờ vua FIDE như cờ tướng, chiến thuật khai cuộc, lịch sử giải đấu, Elo kỳ thủ, giá vé...): KHÔNG được tự ý đổi sang trả lời việc khác và KHÔNG trả lời vòng vo kiểu "Tài liệu không cung cấp..., tuy nhiên..."; PHẢI trả lời ĐÚNG NGUYÊN VĂN câu sau và KHÔNG thêm bất kỳ chữ hay trích dẫn nào khác:
 {REFUSAL_MESSAGE}
 4. ĐỊNH DẠNG KHI TRẢ LỜI ĐƯỢC TỪ <context>:
@@ -55,19 +67,22 @@ def build_answer_user_prompt(
     question: str,
     chunks: list[RetrievedChunk],
     translated_query: str = "",
+    expanded_terms: str = "",
 ) -> str:
     """Construct the user message combining retrieved FIDE context and Vietnamese question."""
     context_text = build_context_block(chunks)
-    hint_line = (
-        f"Thuật ngữ tiếng Anh tương ứng: {translated_query}\n"
-        if translated_query and translated_query.lower() != question.lower()
-        else ""
-    )
+    hints: list[str] = []
+    if translated_query and translated_query.lower() != question.lower():
+        hints.append(f"Diễn giải tiếng Anh: {translated_query}")
+    if expanded_terms:
+        hints.append(f"Khái niệm luật FIDE liên quan: {expanded_terms}")
+    hint_block = ("\n".join(hints) + "\n") if hints else ""
     return (
         f"<context>\n{context_text}\n</context>\n\n"
         f"Câu hỏi của người dùng: {question}\n"
-        f"{hint_line}\n"
-        "Hãy trả lời ngắn gọn, chính xác bằng tiếng Việt dựa duy nhất trên <context>, "
+        f"{hint_block}\n"
+        "Hãy trả lời ngắn gọn, chính xác bằng tiếng Việt dựa trên <context>, "
         "kèm trích dẫn đúng dạng `[Article X.Y]` (hoặc `[Appendix X]`, `[Guidelines X]`). "
-        f"Nếu <context> không có thông tin để trả lời, hãy trả lời đúng nguyên văn:\n{REFUSAL_MESSAGE}"
+        "Nếu câu hỏi không thể trả lời từ <context> (ngoài luật hoặc thiếu thông tin cụ thể), "
+        "hãy tuân thủ đúng quy tắc từ chối trong hướng dẫn hệ thống."
     )

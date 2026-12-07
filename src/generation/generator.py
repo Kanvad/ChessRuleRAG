@@ -25,7 +25,7 @@ CITATION_VI_INLINE_RE = re.compile(
     r"\b(?:điều)\s+(\d+(?:\.\d+)+)\b",
     re.IGNORECASE,
 )
-CODE_EXTRACT_RE = re.compile(r"\b((?:\d+|[A-D]|I{1,3})(?:\.\d+)+)\b")
+CODE_EXTRACT_RE = re.compile(r"\b((?:\d+|[A-D]|I{1,3})(?:\.\d+)+)\b", re.IGNORECASE)
 
 
 @dataclass
@@ -130,13 +130,14 @@ def verify_citations(
         code_match = CODE_EXTRACT_RE.search(cite)
         if code_match:
             code = code_match.group(1)
+            code_l = code.lower()
             matched_sub = False
             for item in selected_chunks:
                 art_l = item.chunk.article_id.lower()
-                # Chunk's article_id must be a prefix of the cited code (e.g., Article 3.8 -> 3.8.2)
+                # Chunk's article_id must be a prefix of the cited code (e.g., Article 3.8 -> 3.8.2, Appendix A.5 -> A.5.2)
                 art_code_m = CODE_EXTRACT_RE.search(art_l)
-                if art_code_m and code.startswith(art_code_m.group(1) + "."):
-                    if re.search(rf"(?<!\d){re.escape(code)}(?!\d)", item.chunk.raw_text):
+                if art_code_m and code_l.startswith(art_code_m.group(1).lower() + "."):
+                    if re.search(rf"(?<!\w){re.escape(code)}(?!\d)", item.chunk.raw_text, re.IGNORECASE):
                         matched_sub = True
                         break
             if matched_sub:
@@ -163,12 +164,14 @@ class GroundedGenerator:
         question: str,
         selected_chunks: list[RetrievedChunk],
         translated_query: str = "",
+        expanded_terms: str = "",
     ) -> GenerationResult:
         """Generate grounded answer with Layer-2 refusal detection."""
         user_prompt = build_answer_user_prompt(
             question,
             selected_chunks,
             translated_query=translated_query,
+            expanded_terms=expanded_terms,
         )
         resp = self.llm_client.chat(
             system_prompt=ANSWER_GENERATION_SYSTEM_PROMPT,

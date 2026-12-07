@@ -82,6 +82,7 @@ class PipelineTrace:
 
     original_query: str
     translated_query: str
+    expanded_terms: str = ""
     matched_glossary_terms: list[str] = field(default_factory=list)
     model_used: str = ""
     retrieved_chunks: list[RetrievedChunk] = field(default_factory=list)

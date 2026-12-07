@@ -45,15 +45,17 @@ class ChessRAGPipeline:
         """Run retrieval stages only (useful for fast offline retrieval ablation benchmarks)."""
         latency = LatencyBreakdown()
 
-        # 1. Cross-lingual query processing
+        # 1. Cross-lingual query processing (+ controlled FIDE query expansion)
         t0 = time.perf_counter()
         qp = self.query_processor.process(question, mode=translation_mode)
         latency.query_translate_ms = (time.perf_counter() - t0) * 1000.0
 
+        search_query = qp.search_query
+
         # 2. Hybrid Retrieval (Dense + BM25 + RRF)
         t1 = time.perf_counter()
         candidates = self.retriever.retrieve(
-            query=qp.translated_query,
+            query=search_query,
             use_bm25=use_bm25,
             top_k=self.settings.rerank_candidates,
         )
@@ -63,7 +65,7 @@ class ChessRAGPipeline:
         t2 = time.perf_counter()
         if use_reranker:
             reranked, selected = self.reranker.rerank(
-                query=qp.translated_query,
+                query=search_query,
                 candidates=candidates,
                 threshold=threshold,
                 top_k=self.settings.final_top_k,
@@ -78,6 +80,7 @@ class ChessRAGPipeline:
         return PipelineTrace(
             original_query=qp.original_query,
             translated_query=qp.translated_query,
+            expanded_terms=qp.expanded_terms,
             matched_glossary_terms=qp.matched_glossary_terms,
             retrieved_chunks=reranked,
             selected_chunks=selected,
@@ -123,6 +126,7 @@ class ChessRAGPipeline:
                 cleaned,
                 trace.selected_chunks,
                 translated_query=trace.translated_query,
+                expanded_terms=trace.expanded_terms,
             )
             trace.answer = gen_result.answer
             trace.model_used = gen_result.model_used

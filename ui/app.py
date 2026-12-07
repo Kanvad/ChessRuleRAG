@@ -107,6 +107,10 @@ CUSTOM_CSS = """
     background: rgba(16, 185, 129, 0.18);
     color: #10b981;
 }
+.cr-lang-exp {
+    background: rgba(56, 189, 248, 0.18);
+    color: #38bdf8;
+}
 .cr-q-code {
     font-size: 0.8rem;
     padding: 1px 6px;

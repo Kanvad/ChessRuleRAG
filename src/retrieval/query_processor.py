@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from dataclasses import dataclass
@@ -120,12 +121,43 @@ VIETNAMESE_DIACRITIC_RE = re.compile(
 
 @dataclass
 class QueryProcessResult:
-    """Output of query translation and chess glossary matching."""
+    """Output of query translation, controlled FIDE expansion, and glossary matching."""
 
     original_query: str
     translated_query: str
-    matched_glossary_terms: list[str]
+    expanded_terms: str = ""
+    matched_glossary_terms: list[str] = ()  # type: ignore[assignment]
     used_llm: bool = False
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.matched_glossary_terms, list):
+            self.matched_glossary_terms = list(self.matched_glossary_terms)
+
+    @property
+    def search_query(self) -> str:
+        """Combined retrieval query appending controlled FIDE expansion terms when present."""
+        if self.expanded_terms:
+            return f"{self.translated_query} {self.expanded_terms}".strip()
+        return self.translated_query
+
+
+def parse_translation_response(raw: str) -> tuple[str, str]:
+    """Parse JSON {"translated_query", "expanded_terms"} with safe plain-text fallback."""
+    cleaned = raw.strip()
+    # Strip optional markdown code fences
+    fence_match = re.search(r"\{.*\}", cleaned, flags=re.DOTALL)
+    if fence_match:
+        try:
+            data = json.loads(fence_match.group(0))
+            translated = " ".join(str(data.get("translated_query", "")).split()).strip()
+            expanded = " ".join(str(data.get("expanded_terms", "")).split()).strip()
+            if translated:
+                return translated, expanded
+        except Exception:
+            pass
+
+    first_line = cleaned.splitlines()[0].strip().strip('"').strip("'") if cleaned else ""
+    return first_line, ""
 
 
 def extract_glossary_matches(query: str) -> list[tuple[str, str]]:
@@ -191,11 +223,11 @@ def glossary_translate_fallback(query: str, matches: list[tuple[str, str]]) -> s
 
 
 class QueryProcessor:
-    """Translates Vietnamese chess questions faithfully into English FIDE search queries."""
+    """Translates Vietnamese chess questions faithfully and applies controlled FIDE expansion."""
 
     def __init__(self, llm_client: GeminiClient | None = None) -> None:
         self.llm_client = llm_client
-        self._cache: dict[str, str] = {}
+        self._cache: dict[str, tuple[str, str]] = {}
 
     def process(self, query: str, mode: str = "llm") -> QueryProcessResult:
         """Process user query according to mode: 'llm', 'glossary', or 'none'."""
@@ -207,6 +239,7 @@ class QueryProcessor:
             return QueryProcessResult(
                 original_query=cleaned,
                 translated_query=cleaned,
+                expanded_terms="",
                 matched_glossary_terms=matched_labels,
                 used_llm=False,
             )
@@ -216,44 +249,47 @@ class QueryProcessor:
             return QueryProcessResult(
                 original_query=cleaned,
                 translated_query=translated,
+                expanded_terms="",
                 matched_glossary_terms=matched_labels,
                 used_llm=False,
             )
 
-        # Return cached faithful LLM translation for repeated queries (0ms, 0 API calls)
+        # Return cached faithful translation + expansion for repeated queries (0ms, 0 API calls)
         cache_key = cleaned.lower()
         if cache_key in self._cache:
+            cached_trans, cached_exp = self._cache[cache_key]
             return QueryProcessResult(
                 original_query=cleaned,
-                translated_query=self._cache[cache_key],
+                translated_query=cached_trans,
+                expanded_terms=cached_exp,
                 matched_glossary_terms=matched_labels,
                 used_llm=True,
             )
 
         # Always translate the FULL natural-language question via LLM so numbers, negations,
-        # and conditions (e.g., "sau 5 nước đi còn bao nhiêu quân") are NEVER lost or rewritten.
-        # Glossary terms are passed strictly as optional terminology hints.
+        # and conditions are preserved, while optionally adding FIDE legal keywords for multi-hop rules.
         glossary_hint = (
             "\nFIDE chess terminology hints (use only where matching the question): "
             + "; ".join(matched_labels)
             if matched_labels
             else ""
         )
-        user_prompt = f"Vietnamese question: {cleaned}{glossary_hint}\nFaithful English translation:"
+        user_prompt = f"Vietnamese question: {cleaned}{glossary_hint}\nJSON output:"
 
         try:
             resp = self.llm_client.chat(
                 system_prompt=QUERY_TRANSLATION_SYSTEM_PROMPT,
                 user_prompt=user_prompt,
                 temperature=0.0,
-                max_tokens=120,
+                max_tokens=160,
             )
-            translated = resp.content.splitlines()[0].strip().strip('"').strip("'")
+            translated, expanded = parse_translation_response(resp.content)
             if translated:
-                self._cache[cache_key] = translated
+                self._cache[cache_key] = (translated, expanded)
                 return QueryProcessResult(
                     original_query=cleaned,
                     translated_query=translated,
+                    expanded_terms=expanded,
                     matched_glossary_terms=matched_labels,
                     used_llm=True,
                 )
@@ -264,6 +300,7 @@ class QueryProcessor:
         return QueryProcessResult(
             original_query=cleaned,
             translated_query=fallback,
+            expanded_terms="",
             matched_glossary_terms=matched_labels,
             used_llm=False,
         )

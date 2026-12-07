@@ -12,7 +12,7 @@ from src.generation.llm_client import GeminiClient
 from src.ingestion.chunker import build_rule_chunks
 from src.ingestion.parser import load_source_blocks
 from src.models import RetrievedChunk, RuleChunk
-from src.retrieval.query_processor import QueryProcessor
+from src.retrieval.query_processor import QueryProcessResult, QueryProcessor, parse_translation_response
 
 
 def _make_retrieved(article_id: str, raw_text: str, rerank_score: float = 2.5) -> RetrievedChunk:
@@ -122,6 +122,12 @@ def test_citation_extraction_and_hierarchical_verification() -> None:
     assert valid == ["Article 3.8.2"]
     assert invalid == ["Article 99.9"]
 
+    # Case-insensitive Appendix sub-clause check (Appendix A.5.2 inside Appendix A.5)
+    app_chunk = _make_retrieved("Appendix A.5", "A.5.2 If the arbiter observes an illegal move...")
+    valid_app, invalid_app = verify_citations(["Appendix A.5.2"], [app_chunk])
+    assert valid_app == ["Appendix A.5.2"]
+    assert invalid_app == []
+
 
 def test_online_evaluator_refusal_and_grounded_answer() -> None:
     evaluator = OnlineEvaluator(llm_client=None, enable_llm_judge=False)
@@ -179,4 +185,31 @@ def test_gemini_settings_and_client_defaults() -> None:
     ]
     client = GeminiClient(cfg)
     assert client.is_configured is False
+
+
+def test_parse_translation_response_and_search_query() -> None:
+    trans, exp = parse_translation_response(
+        '```json\n{"translated_query": "King in check ignored", "expanded_terms": "illegal move penalty"}\n```'
+    )
+    assert trans == "King in check ignored"
+    assert exp == "illegal move penalty"
+
+    res = QueryProcessResult(
+        original_query="test",
+        translated_query=trans,
+        expanded_terms=exp,
+    )
+    assert res.search_query == "King in check ignored illegal move penalty"
+
+    # Out-of-domain empty expansion & plain text fallback
+    trans2, exp2 = parse_translation_response(
+        '{"translated_query": "What is Magnus Carlsen Elo?", "expanded_terms": ""}'
+    )
+    assert trans2 == "What is Magnus Carlsen Elo?"
+    assert exp2 == ""
+
+    trans3, exp3 = parse_translation_response("How does a knight move?")
+    assert trans3 == "How does a knight move?"
+    assert exp3 == ""
+
 
