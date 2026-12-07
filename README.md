@@ -73,6 +73,10 @@ Mở trình duyệt tại `http://127.0.0.1:7860`.
 
 - **Phân tách ngưỡng từ chối (Reranker Logit):** Trong luật (min `+1.74`, median `+5.34`) vs Ngoài tài liệu (median `-11.13`, max `-7.84`) -> ngưỡng mặc định `-1.5` đạt **Refusal F1 = 100%**, **0% từ chối nhầm**.
 
+## Tài liệu kiến trúc
+
+Xem chi tiết sơ đồ kiến trúc, luồng xử lý, thiết kế từng phân hệ và các edge cases đã giải quyết tại [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 ## Kiểm thử
 
 ```bash
