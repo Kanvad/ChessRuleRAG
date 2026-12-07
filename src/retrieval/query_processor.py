@@ -222,6 +222,31 @@ def glossary_translate_fallback(query: str, matches: list[tuple[str, str]]) -> s
     return " ".join(parts)
 
 
+# Everyday Vietnamese words that have common non-chess meanings (e.g., "con ngựa kêu",
+# "ăn cơm có tốt không", "xe máy"). Never inject these as forced chess hints into LLM translation.
+AMBIGUOUS_EVERYDAY_VI_TERMS: frozenset[str] = frozenset(
+    {
+        "vua",
+        "hậu",
+        "xe",
+        "tượng",
+        "mã",
+        "ngựa",
+        "con ngựa",
+        "tốt",
+        "điện thoại",
+        "hết giờ",
+        "đầu hàng",
+        "tính điểm",
+        "đến muộn",
+        "đi muộn",
+        "biên bản",
+        "ký hiệu",
+        "trọng tài",
+    }
+)
+
+
 class QueryProcessor:
     """Translates Vietnamese chess questions faithfully and applies controlled FIDE expansion."""
 
@@ -234,6 +259,11 @@ class QueryProcessor:
         cleaned = " ".join(query.strip().split())
         matches = extract_glossary_matches(cleaned)
         matched_labels = [f"{vi} -> {en}" for vi, en in matches if en != "chess"]
+        unambiguous_hints = [
+            f"{vi} -> {en}"
+            for vi, en in matches
+            if en != "chess" and vi.lower() not in AMBIGUOUS_EVERYDAY_VI_TERMS
+        ]
 
         if mode == "none" or looks_like_english(cleaned):
             return QueryProcessResult(
@@ -262,16 +292,17 @@ class QueryProcessor:
                 original_query=cleaned,
                 translated_query=cached_trans,
                 expanded_terms=cached_exp,
-                matched_glossary_terms=matched_labels,
+                matched_glossary_terms=unambiguous_hints,
                 used_llm=True,
             )
 
-        # Always translate the FULL natural-language question via LLM so numbers, negations,
-        # and conditions are preserved, while optionally adding FIDE legal keywords for multi-hop rules.
+        # Always translate the FULL natural-language question via LLM. Pass ONLY unambiguous
+        # multi-word FIDE terms as hints so everyday non-chess words ("con ngựa kêu", "có tốt không")
+        # are NEVER hijacked into fake chess queries.
         glossary_hint = (
-            "\nFIDE chess terminology hints (use only where matching the question): "
-            + "; ".join(matched_labels)
-            if matched_labels
+            "\nOptional FIDE terminology hints (apply ONLY if the question is about chess): "
+            + "; ".join(unambiguous_hints)
+            if unambiguous_hints
             else ""
         )
         user_prompt = f"Vietnamese question: {cleaned}{glossary_hint}\nJSON output:"
@@ -290,7 +321,7 @@ class QueryProcessor:
                     original_query=cleaned,
                     translated_query=translated,
                     expanded_terms=expanded,
-                    matched_glossary_terms=matched_labels,
+                    matched_glossary_terms=unambiguous_hints,
                     used_llm=True,
                 )
         except Exception as exc:

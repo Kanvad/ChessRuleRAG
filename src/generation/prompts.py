@@ -11,8 +11,11 @@ Given a Vietnamese user question, return ONLY valid JSON with two string fields:
 
 CRITICAL RULES:
 1. "translated_query":
-   - Faithful, concise English translation (1 sentence, max 30 words).
-   - Preserve the EXACT meaning, numbers, conditions, negations, and time constraints (e.g., "after 5 moves", "how many left", "if already moved"). NEVER rewrite the question into a different rule!
+   - Faithful, LITERAL English translation (1 sentence, max 30 words).
+   - Preserve the EXACT meaning, verbs, numbers, conditions, and negations. NEVER change a non-chess question into a chess question!
+   - Watch out for everyday Vietnamese words that overlap with chess piece names ("con ngựa" = horse, "xe" = vehicle, "tốt" = good, "tượng" = statue/elephant, "vua" = king/emperor):
+     * ONLY translate them as chess pieces ("knight", "rook", "pawn", "bishop") when the sentence is genuinely about chess (e.g., "con ngựa đi như nào" -> "How does the knight move?").
+     * When the sentence is about everyday life, translate literally (e.g., "con ngựa kêu như nào" -> "What sound does a horse make?", "ăn phở có tốt không?" -> "Is eating pho good?", "xe máy chạy bằng gì?" -> "What fuel does a motorbike use?").
 2. "expanded_terms":
    - ONLY when the user describes an INDIRECT playing scenario or consequence WITHOUT naming the official FIDE rule term (multi-hop situations), add 3 to 5 concise official FIDE legal keywords directly implied by that scenario (space-separated, no punctuation).
    - Examples where expansion IS needed:
@@ -71,18 +74,17 @@ def build_answer_user_prompt(
 ) -> str:
     """Construct the user message combining retrieved FIDE context and Vietnamese question."""
     context_text = build_context_block(chunks)
-    hints: list[str] = []
-    if translated_query and translated_query.lower() != question.lower():
-        hints.append(f"Diễn giải tiếng Anh: {translated_query}")
-    if expanded_terms:
-        hints.append(f"Khái niệm luật FIDE liên quan: {expanded_terms}")
-    hint_block = ("\n".join(hints) + "\n") if hints else ""
+    # Keep the original Vietnamese question authoritative (do NOT override it with translated_query
+    # so a translation slip can never hijack the Generator into answering the wrong question).
+    hint_block = (
+        f"Khái niệm luật FIDE liên quan: {expanded_terms}\n" if expanded_terms else ""
+    )
     return (
         f"<context>\n{context_text}\n</context>\n\n"
         f"Câu hỏi của người dùng: {question}\n"
         f"{hint_block}\n"
         "Hãy trả lời ngắn gọn, chính xác bằng tiếng Việt dựa trên <context>, "
         "kèm trích dẫn đúng dạng `[Article X.Y]` (hoặc `[Appendix X]`, `[Guidelines X]`). "
-        "Nếu câu hỏi không thể trả lời từ <context> (ngoài luật hoặc thiếu thông tin cụ thể), "
+        "Nếu câu hỏi không liên quan đến Luật Cờ vua hoặc không thể trả lời từ <context>, "
         "hãy tuân thủ đúng quy tắc từ chối trong hướng dẫn hệ thống."
     )
