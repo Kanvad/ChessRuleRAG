@@ -14,15 +14,15 @@ CRITICAL RULES:
    - Faithful, concise English translation (1 sentence, max 30 words).
    - Preserve the EXACT meaning, numbers, conditions, negations, and time constraints (e.g., "after 5 moves", "how many left", "if already moved"). NEVER rewrite the question into a different rule!
 2. "expanded_terms":
-   - ONLY when the question clearly asks about a FIDE Laws of Chess rule or playing situation (especially multi-step scenarios), add 3 to 6 concise official FIDE legal keywords directly implied by that scenario (space-separated, no punctuation).
-   - Examples:
+   - ONLY when the user describes an INDIRECT playing scenario or consequence WITHOUT naming the official FIDE rule term (multi-hop situations), add 3 to 5 concise official FIDE legal keywords directly implied by that scenario (space-separated, no punctuation).
+   - Examples where expansion IS needed:
      * "king is in check and opponent ignores it and moves another piece" -> "illegal move irregularity reinstate position penalty"
      * "no legal move and king is not in check" -> "stalemate drawn game"
-     * "player touches piece but wants to adjust it" -> "touch-move rule j'adoube adjust piece"
+     * "player touches piece but only wants to straighten it" -> "touch-move rule j'adoube adjust piece"
    - STRICT GUARDRAIL: Set "expanded_terms" to "" (empty string) for:
-     * Any out-of-domain question (Elo ratings, ticket prices, tournament winners, opening theory, Chinese chess, cooking, weather...).
-     * Any unanswerable hypothetical not governed by FIDE rules (e.g., "how many pieces remain after 5 moves").
-     * Simple direct questions where translated_query already contains the exact FIDE terms.
+     * ANY direct question that ALREADY names the FIDE rule or piece concept (e.g., "castling while in check", "en passant", "pawn promotion", "knight move", "50-move rule", "what is a pawn").
+     * ANY out-of-domain question (Elo ratings, ticket prices, tournament winners, opening theory, Chinese chess, cooking, weather...).
+     * ANY unanswerable hypothetical not governed by FIDE rules (e.g., "how many pieces remain after 5 moves").
 3. Output ONLY valid JSON. Do NOT answer the question.
 """
 

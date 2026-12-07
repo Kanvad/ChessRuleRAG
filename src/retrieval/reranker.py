@@ -40,7 +40,13 @@ class CrossEncoderReranker:
         threshold: float | None = None,
         top_k: int | None = None,
     ) -> tuple[list[RetrievedChunk], list[RetrievedChunk]]:
-        """Score candidates and return (all_reranked, selected_passing_threshold)."""
+        """Score candidates, enforce Layer-1 Refusal Gate on max score, and select Top-K.
+
+        Layer-1 Refusal Gate checks whether the top rerank score clears `threshold`.
+        Once a query is verified in-domain, Top-K selection blends cross-encoder confidence
+        with original Hybrid (Dense+BM25) rank so multi-hop/terminology-gap chunks (e.g.,
+        Article 3.8 using 'attacked' instead of 'check') are not dropped by a small CPU reranker.
+        """
         if not candidates:
             return [], []
 
@@ -53,23 +59,68 @@ class CrossEncoderReranker:
         pairs = [(query, item.chunk.text) for item in candidates]
         raw_scores = self._model.predict(pairs)
 
-        reranked: list[RetrievedChunk] = []
-        for item, score in zip(candidates, raw_scores):
+        scored: list[tuple[RetrievedChunk, float]] = []
+        max_score = -999.0
+        for hybrid_rank, (item, score) in enumerate(zip(candidates, raw_scores), start=1):
             numeric_score = float(score)
-            reranked.append(
-                RetrievedChunk(
-                    chunk=item.chunk,
-                    dense_score=item.dense_score,
-                    bm25_score=item.bm25_score,
-                    rrf_score=item.rrf_score,
-                    rerank_score=numeric_score,
-                    passed_threshold=numeric_score >= gate,
+            if numeric_score > max_score:
+                max_score = numeric_score
+
+            # Blend cross-encoder confidence (0..1) with Hybrid RRF rank bonus (0..1)
+            rerank_conf = score_to_confidence(numeric_score)
+            hybrid_bonus = 1.0 / (1.0 + 0.35 * (hybrid_rank - 1))
+            blended = 0.68 * rerank_conf + 0.32 * hybrid_bonus
+
+            scored.append(
+                (
+                    RetrievedChunk(
+                        chunk=item.chunk,
+                        dense_score=item.dense_score,
+                        bm25_score=item.bm25_score,
+                        rrf_score=item.rrf_score,
+                        rerank_score=numeric_score,
+                        passed_threshold=numeric_score >= gate,
+                    ),
+                    blended,
                 )
             )
 
-        reranked.sort(
-            key=lambda c: c.rerank_score if c.rerank_score is not None else -999.0,
-            reverse=True,
-        )
-        selected = [c for c in reranked if c.passed_threshold][:k]
+        # Layer-1 Refusal Gate: if even the best chunk falls below gate, refuse immediately
+        if max_score < gate:
+            reranked_only = [
+                c for c, _ in sorted(
+                    scored,
+                    key=lambda pair: pair[0].rerank_score if pair[0].rerank_score is not None else -999.0,
+                    reverse=True,
+                )
+            ]
+            return reranked_only, []
+
+        # Query is in-domain: rank by blended relevance while filtering extreme noise (< -6.5)
+        scored.sort(key=lambda pair: pair[1], reverse=True)
+        reranked = [c for c, _ in scored]
+
+        selected: list[RetrievedChunk] = []
+        seen_articles: set[str] = set()
+        deferred: list[RetrievedChunk] = []
+        for item in reranked:
+            if item.rerank_score is not None and item.rerank_score < -6.5:
+                continue
+            art_key = item.chunk.article_id.lower()
+            if art_key not in seen_articles:
+                seen_articles.add(art_key)
+                selected.append(item)
+            else:
+                deferred.append(item)
+            if len(selected) >= k:
+                break
+        if len(selected) < k:
+            selected.extend(deferred[: k - len(selected)])
+
+        # Mark selected chunks as passed_threshold so UI badges accurately reflect selection
+        selected_ids = {c.chunk.chunk_id for c in selected}
+        for item in reranked:
+            if item.chunk.chunk_id in selected_ids:
+                item.passed_threshold = True
+
         return reranked, selected

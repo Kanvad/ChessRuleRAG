@@ -53,12 +53,35 @@ class ChessRAGPipeline:
         search_query = qp.search_query
 
         # 2. Hybrid Retrieval (Dense + BM25 + RRF)
+        # When controlled expansion terms exist, fuse candidates from BOTH the faithful query
+        # and the expanded query so primary articles (e.g. Article 3.8) are never crowded out.
         t1 = time.perf_counter()
         candidates = self.retriever.retrieve(
-            query=search_query,
+            query=qp.translated_query,
             use_bm25=use_bm25,
             top_k=self.settings.rerank_candidates,
         )
+        if qp.expanded_terms:
+            exp_candidates = self.retriever.retrieve(
+                query=qp.search_query,
+                use_bm25=use_bm25,
+                top_k=self.settings.rerank_candidates,
+            )
+            merged_by_id = {c.chunk.chunk_id: c for c in candidates}
+            for ec in exp_candidates:
+                cid = ec.chunk.chunk_id
+                if cid not in merged_by_id:
+                    merged_by_id[cid] = ec
+                else:
+                    existing = merged_by_id[cid]
+                    existing.dense_score = max(existing.dense_score, ec.dense_score)
+                    existing.bm25_score = max(existing.bm25_score, ec.bm25_score)
+                    existing.rrf_score = existing.rrf_score + 0.7 * ec.rrf_score
+            candidates = sorted(
+                merged_by_id.values(),
+                key=lambda item: item.rrf_score,
+                reverse=True,
+            )[: self.settings.rerank_candidates]
         latency.retrieve_ms = (time.perf_counter() - t1) * 1000.0
 
         # 3. Cross-Encoder Reranking & Layer-1 Refusal Gate

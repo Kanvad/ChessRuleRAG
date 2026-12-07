@@ -62,7 +62,7 @@ class Settings:
     dense_top_k: int = 12
     bm25_top_k: int = 12
     rrf_k: int = 60
-    rerank_candidates: int = 10  # Kept small for fast CPU reranking
+    rerank_candidates: int = 12  # Balanced recall & fast CPU reranking
     final_top_k: int = 5
     # Logit threshold for ms-marco-MiniLM-L-6-v2 (calibrated on Golden Dataset)
     rerank_threshold: float = -1.5
