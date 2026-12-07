@@ -148,7 +148,7 @@ pytest -v
 ChessRuleRAG/
 ├── data/
 │   ├── raw/                  # Tài liệu gốc FIDE Laws of Chess 2023 (HTML/PDF)
-│   └── eval/                 # Golden Dataset (45 câu) & kết quả benchmark
+│   └── eval/                 # Golden Dataset (45 câu), adversarial_prompts.md (30 câu) & benchmark
 ├── docs/
 │   ├── ARCHITECTURE.md       # Tài liệu kiến trúc chi tiết kèm sơ đồ Mermaid
 │   └── assets/               # Ảnh chụp màn hình demo giao diện
